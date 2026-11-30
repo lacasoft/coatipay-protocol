@@ -1,144 +1,280 @@
 {
+  "schemaVersion": 2,
   "chain": "base-sepolia",
   "chainId": 84532,
-  "deployedAt": "2026-10-25T04:10:00Z",
-  "deployBlock": 49897658,
-  "deployer": "0x063250650155518BE28989Ec41c597dC1d1eF05C",
-  "contracts": {
-    "stakeManager": "0xE77399c17aC18a08F44De792F91423742183a00A",
-    "nodeRegistry": "0xB38699EfEA030Aa5CF1D8F4F47dcD00916C2138b",
-    "intentSignerGate": "0x1Baa57B09959642d09394B9AB2A22c24486AD2e2",
-    "settlementHub": "0x30CD3cc1bf5539bb627207AF19DF0BF0c11d02A0"
-  },
-  "parameters": {
-    "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-    "treasury": "0x05CDED242AFC9D7e60eC3049bD8bDccbbA078261",
-    "guardian": "0xbB514Eca8f39d0A3B8092B323282304709d17Ddf",
-    "minStakeUsdc": "40000000",
-    "minStakeUsdcHuman": "40 USDC",
-    "minStakeDelaySeconds": 604800,
-    "withdrawalTimelockSeconds": 604800,
-    "protocolFeeBps": 150,
-    "operatorShareBps": 105,
-    "treasuryShareBps": 45,
-    "maxBatchSize": 50,
-    "intentSigner": "0x1Baa57B09959642d09394B9AB2A22c24486AD2e2",
-    "intentSignerGateAdmin": "0xbB514Eca8f39d0A3B8092B323282304709d17Ddf",
-    "intentSignerKey": "0xEa1de91bEF6285fBdd49EDF81aa0b72559653ee9"
-  },
-  "verification": {
-    "basescan": {
-      "stakeManager": "https://sepolia.basescan.org/address/0xE77399c17aC18a08F44De792F91423742183a00A#code",
-      "nodeRegistry": "https://sepolia.basescan.org/address/0xB38699EfEA030Aa5CF1D8F4F47dcD00916C2138b#code",
-      "intentSignerGate": "https://sepolia.basescan.org/address/0x1Baa57B09959642d09394B9AB2A22c24486AD2e2#code",
-      "settlementHub": "https://sepolia.basescan.org/address/0x30CD3cc1bf5539bb627207AF19DF0BF0c11d02A0#code"
-    },
-    "sourceCodeVerified": true
-  },
-  "phase": "ADR-009",
-  "phaseChanges": [
-    "Historical Phase B5 baseline: ADR-002 recalibrated the fee from 50 to 100 bps (70/30 split). ADR-005 later superseded these fee values; the current deployment uses 150/105/45 bps.",
-    "Historical Phase B5 description: SettlementHub introduced trustless on-chain payment splitting. Its initial 99%/0.7%/0.3% split was superseded by ADR-005; current split is 98.5% merchant / 1.05% nodeit / 0.45% treasury. Pay paths: payIntent (approve+pay), payIntentWithPermit (EIP-2612), payIntentWithAuthorization (ERC-3009 gasless) + payIntentBatchWithAuthorization (MAX_BATCH_SIZE=50, x402 micropayments).",
-    "Deploy.s.sol updated: now deploys 4 contracts. SettlementHub receives the real guardian directly in its constructor (no transferGuardian dance — it has no init step requiring temporary deployer authority).",
-    "ERC-1271 smart-wallet support (PR #148 + #149): SettlementHub REDEPLOYED STANDALONE (forge create, NOT Deploy.s.sol — the other 3 contracts + the nodeit stake are untouched) to switch ERC-3009 settlement from receiveWithAuthorization(...,v,r,s) to the (...,bytes signature) overload, which USDC's SignatureChecker validates for BOTH EOA ECDSA and ERC-1271 contract wallets (Coinbase Smart Wallet). Old SettlementHub: 0x083182ea2b3ef0946f69a29c33d3597cec6043b3 (replaced; intents registered there are stranded — drained via expiry). New: 0xe2D6EaF23c285E827f37dC5Ec05fFfD860dBE0e1. Same constructor (usdc/treasury/guardian), same fee constants. ERC-6492 (counterfactual smart wallets) is Phase 2.",
-    "ADR-004: la autorizacion ERC-3009 queda atada a su intent (nonce == intentId) y el registro exige firma EIP-712 de un intentSigner inmutable, verificada con SignatureChecker (admite cartera normal y multisig ERC-1271). Corrige dos vulnerabilidades criticas de robo total por el nodeit.",
-    "ADR-004: sistema de disputas RETIRADO por completo. DisputeResolver ya no se despliega y StakeManager pierde slash(): el stake es fianza anti-Sybil, no confiscable. Cero eventos on-chain desde el despliegue original y sin cablear off-chain.",
-    "ADR-005: comision del protocolo 100 -> 150 bps. Reparto 70/30 intacto: 105 bps al nodeit, 45 bps al treasury. El comercio recibe el 98.5%.",
-    "intentSigner apunta a un Safe (ERC-1271) en vez de a una clave suelta: la direccion es inmutable, pero los firmantes se rotan por dentro sin redesplegar el hub.",
-    "Corte limpio: los TRES contratos se redesplegaron con Deploy.s.sol (no standalone). El ABI de SettlementHub cambia —registerIntent pasa a recibir un struct firmado— asi que el daemon viejo no habla con el contrato nuevo ni al reves. Contratos anteriores, ya reemplazados: SettlementHub 0xe2D6EaF23c285E827f37dC5Ec05fFfD860dBE0e1, NodeRegistry 0x67821b659d65a58f374b11e4657653bdf25f9a07, StakeManager 0x8f12bB8222fAe4dceCFd13cFdD7B2f0790207376, DisputeResolver 0x1d057bF2bDE68eC4006ea15Da0c2cF35584d9dfC (retirado, no se redespliega). Los intents registrados en el hub anterior quedan varados y se drenan por expiracion, y el stake del nodeit sigue en el StakeManager anterior: hay que registrar y estacar de nuevo.",
-    "ADR-009 (una parte que falla no detiene a las demas): reparto pull. El comercio cobra en la misma transaccion; la comision del nodeit (1.05%) y la de la tesoreria (0.45%) quedan acreditadas en el hub y se cobran con claim() / claimFor(cuenta), tambien en pausa. Una tesoreria o un nodeit en la lista negra de USDC ya no detienen ningun pago.",
-    "ADR-009: el intentId lleva dentro al comercio: intentIdOf(merchant, ref) = keccak256(abi.encode(merchant, ref)), con ref = keccak256 del id del cobro. El registro lleva ref y el hub calcula el id; el pagador lo firma como nonce.",
-    "ADR-009: registerIntentBatch salta lo invalido (IntentRegistrationSkipped) en vez de revertir el lote; sweepSurplus/sweepToken en el hub y en StakeManager; el hub no acepta ETH.",
-    "ADR-009: el intentSigner es un IntentSignerGate (ERC-1271) propio. La API firma con una clave caliente; solo el admin (en Sepolia, el guardian) la cambia o la retira con setSigner, al instante y sin redesplegar el hub. setSigner(0) es el freno de emergencia.",
-    "ADR-009: minStake cambia solo con 7 dias de aviso (proposeMinStake / applyMinStake / cancelMinStakeProposal), al alza o a la baja, nunca a cero; NodeRegistry paginado (activeNodeCount, getActiveNodesPage). Guardian y admin del gate se transfieren en dos pasos. La pausa no retiene fondos: los retiros de stake y los claim funcionan en pausa.",
-    "Corte limpio: los CUATRO contratos se desplegaron con Deploy.s.sol (2026-10-25). La API y el nodeit de esta version no arrancan contra un hub anterior (su preflight compara intentIdOf). La clave caliente del gate es nueva y dedicada (sin delegacion EIP-7702).",
-    "NodeRegistry REDESPLEGADO SOLO (2026-11-19, bloque 60892283, forge create, no Deploy.s.sol): deactivate() revierte con NotActive si el nodo ya estaba inactivo. Sin esa guarda, una segunda llamada sacaba de la lista de activos al nodo de la posicion 0, que seguia active (reporte de Royal Nerds, noviembre de 2026). Mismo StakeManager, guardian y minStake (40 USDC). SettlementHub, StakeManager e IntentSignerGate no cambian (ninguno referencia al registro) y el stake se queda: el nodeit solo repitio register(). NodeRegistry anterior: 0x98B27eBB9FA8b2433B7ea1A89aBFa0FA1bE97568."
-  ],
-  "roleSeparation": {
-    "note": "Deployer, treasury, guardian y la clave caliente del gate son direcciones distintas; Deploy.s.sol revierte si colisionan, y la clave caliente no puede ser su propio admin. El deployer solo pago gas y no conserva autoridad. El admin del gate es el guardian en Sepolia; en mainnet, Deploy.s.sol exige que treasury, guardian y admin del gate sean multisig de verdad.",
+  "activeDeployment": {
+    "name": "ADR-009",
     "deployer": "0x063250650155518BE28989Ec41c597dC1d1eF05C",
-    "treasury": "0x05CDED242AFC9D7e60eC3049bD8bDccbbA078261",
-    "guardian": "0xbB514Eca8f39d0A3B8092B323282304709d17Ddf",
-    "intentSignerGateAdmin": "0xbB514Eca8f39d0A3B8092B323282304709d17Ddf",
-    "intentSignerKey": "0xEa1de91bEF6285fBdd49EDF81aa0b72559653ee9",
-    "nodeOperator (first bootstrap)": "0xf73e2E5a4493d8a4C28e6f88c14a396C82395da4"
+    "contracts": {
+      "stakeManager": {
+        "address": "0xE77399c17aC18a08F44De792F91423742183a00A",
+        "deployBlock": 49897657,
+        "deployedAt": "2026-10-25T04:10:00Z",
+        "deployTx": "0xa965eb4bc97e3fc87101293a9e9bb11c9af8a028ecdf3f0caca0426b3979b79d",
+        "runtimeCodeHash": "0xe4a4da711a773ff4ee27e04107304ff442d631b3d3229c2500b0121a688a51f1",
+        "sourceCommit": "82cceb3",
+        "basescan": "https://sepolia.basescan.org/address/0xE77399c17aC18a08F44De792F91423742183a00A#code"
+      },
+      "nodeRegistry": {
+        "address": "0xB38699EfEA030Aa5CF1D8F4F47dcD00916C2138b",
+        "deployBlock": 60892283,
+        "deployedAt": "2026-11-19T14:58:45Z",
+        "deployTx": "0x2a39d995b6b3c55701d74d3c2e28793a599f9c05c052a3fed4377acc50f4a2cc",
+        "runtimeCodeHash": "0x527a0c2b24dae054c3069723e8bdedfa5c349b5b1ff408f3e055c7a95c8d9d16",
+        "sourceCommit": "adca17c",
+        "basescan": "https://sepolia.basescan.org/address/0xB38699EfEA030Aa5CF1D8F4F47dcD00916C2138b#code"
+      },
+      "intentSignerGate": {
+        "address": "0x1Baa57B09959642d09394B9AB2A22c24486AD2e2",
+        "deployBlock": 49897657,
+        "deployedAt": "2026-10-25T04:10:00Z",
+        "deployTx": "0x0276a4ca6cb64a12e0e62fb385b848d3dd8835f5d11643aa1dad61577b43bf27",
+        "runtimeCodeHash": "0xbc9e5626bb9910694382b288c25aa9976397b5f3098eb30fa39fd0257ca0bf69",
+        "sourceCommit": "82cceb3",
+        "basescan": "https://sepolia.basescan.org/address/0x1Baa57B09959642d09394B9AB2A22c24486AD2e2#code"
+      },
+      "settlementHub": {
+        "address": "0x30CD3cc1bf5539bb627207AF19DF0BF0c11d02A0",
+        "deployBlock": 49897658,
+        "deployedAt": "2026-10-25T04:10:00Z",
+        "deployTx": "0xffbebc4ce28a1f36929cb1ef1dc29750650c6284821b7fb1f57826388ec7ab2d",
+        "runtimeCodeHash": "0xba1720ded93d87bb4a7849e465a51033255c97ea4acdc347490576665a956bd0",
+        "sourceCommit": "82cceb3",
+        "basescan": "https://sepolia.basescan.org/address/0x30CD3cc1bf5539bb627207AF19DF0BF0c11d02A0#code"
+      }
+    },
+    "parameters": {
+      "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "minStakeUsdc": "40000000",
+      "minStakeDelaySeconds": 604800,
+      "withdrawalTimelockSeconds": 604800,
+      "protocolFeeBps": 150,
+      "operatorShareBps": 105,
+      "treasuryShareBps": 45,
+      "maxBatchSize": 50
+    },
+    "roles": {
+      "treasury": "0x05CDED242AFC9D7e60eC3049bD8bDccbbA078261",
+      "guardian": "0xbB514Eca8f39d0A3B8092B323282304709d17Ddf",
+      "intentSignerGateAdmin": "0xbB514Eca8f39d0A3B8092B323282304709d17Ddf",
+      "intentSignerKey": "0xEa1de91bEF6285fBdd49EDF81aa0b72559653ee9",
+      "bootstrapNodeOperator": "0xf73e2E5a4493d8a4C28e6f88c14a396C82395da4"
+    },
+    "notes": "Cuatro contratos independientes, no actualizables. NodeRegistry se redesplegó solo el 2026-11-19 (forge create) con la guarda NotActive en deactivate(); los otros tres son del despliegue del 2026-10-25 (Deploy.s.sol). Auditoría externa pendiente antes de mainnet."
   },
-  "previousDeploys": [
+  "history": [
     {
-      "deployedAt": "2026-10-25T04:10:00Z",
-      "deployBlock": 49897658,
-      "reason": "Solo NodeRegistry: reemplazado el 2026-11-19 (bloque 60892283) por uno con la guarda NotActive en deactivate(). El resto del despliegue de ADR-009 sigue vigente. Hasta el reemplazo su lista de activos no llego a romperse (cero eventos NodeDeactivated); desde entonces nada lo lee.",
+      "name": "ADR-009, primer NodeRegistry",
+      "replacedAt": "2026-11-19T14:58:45Z",
+      "reason": "deactivate() admitía una segunda llamada, que sacaba de la lista de activos a otro nodo. Hasta el reemplazo no llegó a ocurrir (cero eventos NodeDeactivated).",
       "contracts": {
-        "nodeRegistry": "0x98B27eBB9FA8b2433B7ea1A89aBFa0FA1bE97568"
+        "nodeRegistry": {
+          "address": "0x98B27eBB9FA8b2433B7ea1A89aBFa0FA1bE97568",
+          "deployBlock": 49897657,
+          "deployedAt": "2026-10-25T04:10:00Z",
+          "deployTx": "0xaea962d0cfd158c50470bb538adc3fab2761bac2a9c1eb9d50958992bae95f33"
+        }
       }
     },
     {
-      "deployedAt": "2026-08-31T19:49:43Z",
-      "deployBlock": 46218165,
-      "reason": "Despliegue de ADR-004/ADR-005 (2026-08-31). Reemplazado por el de ADR-009: el reparto en el momento detenia todos los pagos si la tesoreria entraba en la lista negra de USDC, y el intentSigner era un Safe 1-de-1 cuyo unico dueno era la clave caliente. El hub tiene 20 USDC que le llegaron por transferencia directa y no tienen salida (no tenia rescate).",
+      "name": "ADR-004 / ADR-005",
+      "replacedAt": "2026-10-25T04:10:00Z",
+      "reason": "El reparto en el momento detenía todos los pagos si la tesorería entraba en la lista negra de USDC, y el intentSigner era un Safe 1-de-1. El hub conserva 20 USDC recibidos por transferencia directa, sin salida. El stake del nodeit se retiró entero el 2026-11-06.",
       "contracts": {
-        "stakeManager": "0xB9bB551A56dd549a781a5038F49F48d3aE779E33",
-        "nodeRegistry": "0xaaCc18e5585e8Da0C9c1afD0B73255A73E40DC62",
-        "settlementHub": "0xE0941E1A2b9710fc81547CDfF2e67d2C58eBAF09",
-        "intentSigner (Safe 1-de-1)": "0xDCF862685E121ba506D51fc8119dc54a0824AD1B"
+        "stakeManager": {
+          "address": "0xB9bB551A56dd549a781a5038F49F48d3aE779E33",
+          "deployBlock": 46218165,
+          "deployedAt": "2026-08-31T19:30:18Z",
+          "deployTx": "0x595181fffcfb8ec717be9931b97577e600c777514d32ea96dfb2a4eaaeefaed2"
+        },
+        "nodeRegistry": {
+          "address": "0xaaCc18e5585e8Da0C9c1afD0B73255A73E40DC62",
+          "deployBlock": 46218165,
+          "deployedAt": "2026-08-31T19:30:18Z",
+          "deployTx": "0x0b069c8cb5f4614ae3848a183cbd67652bf8b6c81a128f5397171f434c9a28fe"
+        },
+        "settlementHub": {
+          "address": "0xE0941E1A2b9710fc81547CDfF2e67d2C58eBAF09",
+          "deployBlock": 46218165,
+          "deployedAt": "2026-08-31T19:30:18Z",
+          "deployTx": "0x1af39451a437040ea5b923199e51ee45a0545f06bb87a7a974f55a5175478f90"
+        },
+        "intentSignerSafe": {
+          "address": "0xDCF862685E121ba506D51fc8119dc54a0824AD1B",
+          "deployBlock": 46216179,
+          "deployedAt": "2026-08-31T18:24:06Z",
+          "deployTx": "0xa23a0fd1f378db81a55982b6d1659afb1d48cd79c1317edf72d281a53e692676"
+        }
       }
     },
     {
-      "deployedAt": "2026-05-11T20:00:00Z",
-      "deployBlock": 41377656,
-      "reason": "Pre-SettlementHub deploy (PR #61 era). Orphaned by Phase B5 redeploy: SettlementHub didn't exist yet, and the fee structure was 50 bps (ADR-002 raised it to 100 bps). Phase B5 redeploys all four contracts together so the auditor sees a single coherent deploy.",
+      "name": "SettlementHub con ERC-1271",
+      "replacedAt": "2026-08-31T19:30:18Z",
+      "reason": "Hub redesplegado solo para aceptar firmas de carteras inteligentes. Reemplazado por ADR-004 (autorización atada a su intent).",
       "contracts": {
-        "stakeManager": "0xD365a4c68cf46A7Ef13A9186cC28b8B85117E198",
-        "disputeResolver": "0xc37f4122e6fa912002bAffc9F9702b0F2F663361",
-        "nodeRegistry": "0x6038b863Afd693df6F58E1E5e74b6c9393367cff"
+        "settlementHub": {
+          "address": "0xe2D6EaF23c285E827f37dC5Ec05fFfD860dBE0e1",
+          "deployBlock": 42974440,
+          "deployedAt": "2026-06-17T17:26:08Z",
+          "deployTx": "0x8f94d6ffd71c7fda745da6b17e707f074d4c9398484c579c31ba90d871342516"
+        }
       }
     },
     {
-      "deployedAt": "2026-05-09T18:23:03Z",
-      "deployBlock": 41291274,
-      "reason": "Tanda C contract fixes deploy (PR #44). Orphaned by depositFor refactor (PR #61) — StakeManager.initialize signature changed and NodeRegistry constructor lost the usdc param, making the on-chain ABI incompatible with the new code.",
+      "name": "Phase B5 (primer SettlementHub)",
+      "replacedAt": "2026-08-31T19:30:18Z",
+      "reason": "Comisión de 100 bps y sistema de disputas, retirados por ADR-004 y ADR-005. Su hub se reemplazó antes, el 2026-06-17.",
       "contracts": {
-        "stakeManager": "0x790ed3ee74413294fb159eaad4cd7f209b43d120",
-        "disputeResolver": "0xd0b7386a2538df6691889A5023eBC06EfB84fc53",
-        "nodeRegistry": "0x7006209E9E73a10A3674F8B15dA4Eb447bFF8eCC"
+        "stakeManager": {
+          "address": "0x8f12bB8222fAe4dceCFd13cFdD7B2f0790207376",
+          "deployBlock": 41540675,
+          "deployedAt": "2026-05-15T12:53:58Z",
+          "deployTx": "0xf9517a0e3f735bd0329480c7815804fcd7dff5b6222cd7608402cef93c934733"
+        },
+        "disputeResolver": {
+          "address": "0x1d057bF2bDE68eC4006ea15Da0c2cF35584d9dfC",
+          "deployBlock": 41540675,
+          "deployedAt": "2026-05-15T12:53:58Z",
+          "deployTx": "0x55876a55f76f067a39d3e43fa72fa7cbfbe1cf1b0c64dc71498dd09c3334a8e3"
+        },
+        "nodeRegistry": {
+          "address": "0x67821b659d65a58F374B11E4657653bdF25F9a07",
+          "deployBlock": 41540675,
+          "deployedAt": "2026-05-15T12:53:58Z",
+          "deployTx": "0xc10357c2b0e09d1e7ec88b734b9ea81dda88fcee5af66e5319f70f66d73f2c01"
+        },
+        "settlementHub": {
+          "address": "0x083182eA2B3eF0946F69a29c33D3597cEc6043b3",
+          "deployBlock": 41540675,
+          "deployedAt": "2026-05-15T12:53:58Z",
+          "deployTx": "0x20afa6f8d335e104ea26ca60a083126799934b5af8ab24cfdade2e27778ea24d"
+        }
       }
     },
     {
-      "deployedAt": "2026-04-21T22:36:28Z",
-      "deployBlock": 40522124,
-      "reason": "First deploy with role separation (PR #20). Orphaned after tanda C contract bug fixes (PR #44) — required redeploy because StakeManager constructor now takes treasury (slash transfers there) and DisputeResolver._executeSlash now slashes 20% instead of 100%.",
+      "name": "Refactor de depositFor",
+      "replacedAt": "2026-05-15T12:53:58Z",
+      "reason": "Anterior a SettlementHub; comisión de 50 bps.",
       "contracts": {
-        "stakeManager": "0xFf4e68652BC8C6b8de18a79C4D2FDDe0c9C9F517",
-        "disputeResolver": "0xAAB6E368767707e562Fb09dB2432F9a691B9915a",
-        "nodeRegistry": "0x2dFdF6151d6BF0156D28976F23823d3f1f9CB106"
+        "stakeManager": {
+          "address": "0xD365a4c68cf46A7Ef13A9186cC28b8B85117E198",
+          "deployBlock": 41377593,
+          "deployedAt": "2026-05-11T18:17:54Z",
+          "deployTx": "0x337b19041b5edc5238809253353613256e30b839024d27a1e855f84e3ddd45ae"
+        },
+        "disputeResolver": {
+          "address": "0xc37f4122e6fa912002bAffc9F9702b0F2F663361",
+          "deployBlock": 41377593,
+          "deployedAt": "2026-05-11T18:17:54Z",
+          "deployTx": "0x2e731df76e48634722bfc38b806592523341a9d5d2326c2714ba30ed5cb23d01"
+        },
+        "nodeRegistry": {
+          "address": "0x6038b863Afd693df6F58E1E5e74b6c9393367cff",
+          "deployBlock": 41377593,
+          "deployedAt": "2026-05-11T18:17:54Z",
+          "deployTx": "0xdf711a92325c0b3f2d3c8e31fd3acd9fb26830886ac3e659697d40a233c89188"
+        }
       }
     },
     {
-      "deployedAt": "2026-04-19T08:10:35Z",
-      "deployBlock": 40408950,
-      "reason": "Redeploy with adjustable minStake=40 USDC (PR #15). Orphaned after role-separation redeploy — deployer + treasury + guardian were the same wallet (audit finding C1).",
+      "name": "Tanda C",
+      "replacedAt": "2026-05-11T18:17:54Z",
+      "reason": "Cambió el ABI: StakeManager.initialize y el constructor de NodeRegistry.",
       "contracts": {
-        "stakeManager": "0xBbcE040401e4612337799bABCeE7860a9A0fcA84",
-        "disputeResolver": "0xb8d6D150D2567644D404b6Bd46c81cc749c0926D",
-        "nodeRegistry": "0x15e742142CB23E6f5c1B20aAE13CDd49E6b68565"
+        "stakeManager": {
+          "address": "0x790ed3Ee74413294Fb159eAAD4CD7f209B43d120",
+          "deployBlock": 41291274,
+          "deployedAt": "2026-05-09T18:20:36Z",
+          "deployTx": "0xdf0eb13d3504e062421289b9aca41237f33ee12c0d183c4237feee49ca04f860"
+        },
+        "disputeResolver": {
+          "address": "0xd0b7386a2538df6691889A5023eBC06EfB84fc53",
+          "deployBlock": 41291274,
+          "deployedAt": "2026-05-09T18:20:36Z",
+          "deployTx": "0x78533ae560db82a7d7de92398717c034a3bcc05966757b85695a51038fbc1c58"
+        },
+        "nodeRegistry": {
+          "address": "0x7006209E9E73a10A3674F8B15dA4Eb447bFF8eCC",
+          "deployBlock": 41291274,
+          "deployedAt": "2026-05-09T18:20:36Z",
+          "deployTx": "0xfdc1a2ff3ddfb6fd6abcd4ea4ad3604d97c82be9d5a29bc4d563024c28045df5"
+        }
       }
     },
     {
-      "deployedAt": "2026-04-18T21:19:58Z",
-      "deployBlock": 40395831,
-      "reason": "Initial deploy with hardcoded MIN_STAKE=100 USDC. Orphaned after adjustable-minStake refactor (PR #14).",
+      "name": "Separación de roles",
+      "replacedAt": "2026-05-09T18:20:36Z",
+      "reason": "Correcciones de contratos (tanda C): el slash iba a la tesorería y pasaba del 100% al 20%.",
       "contracts": {
-        "stakeManager": "0x0028Aca3ee2eab0fB4058E8cC982EbD301321ff4",
-        "disputeResolver": "0xC31Db942F06E991bB5C8B5E16f19E9e574518b04",
-        "nodeRegistry": "0x7bdD07a40dA09cc0FF9c09Aa89Ae63d8346Fec0e"
+        "stakeManager": {
+          "address": "0xFf4e68652BC8C6b8de18a79C4D2FDDe0c9C9F517",
+          "deployBlock": 40522124,
+          "deployedAt": "2026-04-21T23:02:16Z",
+          "deployTx": "0x0ed775159ecbf2b94405bec1632d785ab5ba46781a56eba0e185d255aea291be"
+        },
+        "disputeResolver": {
+          "address": "0xAAB6E368767707e562Fb09dB2432F9a691B9915a",
+          "deployBlock": 40522124,
+          "deployedAt": "2026-04-21T23:02:16Z",
+          "deployTx": "0xcb7219f6304b15fec1f48da1e5239665d1cbe2655386322290e8f5ffbe6d52fb"
+        },
+        "nodeRegistry": {
+          "address": "0x2dFdF6151d6BF0156D28976F23823d3f1f9CB106",
+          "deployBlock": 40522124,
+          "deployedAt": "2026-04-21T23:02:16Z",
+          "deployTx": "0x70cc58ab92bd730e3195e4b7dce32d6198aee2403e87eb1e5a5484f80cb65ae0"
+        }
+      }
+    },
+    {
+      "name": "minStake ajustable",
+      "replacedAt": "2026-04-21T23:02:16Z",
+      "reason": "Deployer, tesorería y guardian eran la misma cartera.",
+      "contracts": {
+        "stakeManager": {
+          "address": "0xbbCe040401E4612337799babcEe7860A9a0fca84",
+          "deployBlock": 40408950,
+          "deployedAt": "2026-04-19T08:09:48Z",
+          "deployTx": "0x5abca1fa72b6fb2ee8f24b06fe6dfc2cee4a09e1acd4ac0bd8225b6857c66a40"
+        },
+        "disputeResolver": {
+          "address": "0xb8d6D150D2567644D404b6Bd46c81cc749c0926D",
+          "deployBlock": 40408950,
+          "deployedAt": "2026-04-19T08:09:48Z",
+          "deployTx": "0x8c84b0825ad62a895ef89a621d66ed80fe70ecfde2150f097f4de8ea4ee6fbbd"
+        },
+        "nodeRegistry": {
+          "address": "0x15e742142CB23E6f5c1B20aAE13CDd49E6b68565",
+          "deployBlock": 40408950,
+          "deployedAt": "2026-04-19T08:09:48Z",
+          "deployTx": "0x14edf6ec02edd6e4ddab8299ccc2910ce6d0a176cdea6b2e6245a3c45fee404d"
+        }
+      }
+    },
+    {
+      "name": "Despliegue inicial",
+      "replacedAt": "2026-04-19T08:09:48Z",
+      "reason": "MIN_STAKE fijo de 100 USDC.",
+      "contracts": {
+        "stakeManager": {
+          "address": "0x0028Aca3ee2eab0fB4058E8cC982EbD301321ff4",
+          "deployBlock": 40395831,
+          "deployedAt": "2026-04-19T00:52:30Z",
+          "deployTx": "0x4ee7644368ec1d71531bec766fb99846b7a4b3c9a0aa0d818918fa3df29c7274"
+        },
+        "disputeResolver": {
+          "address": "0xC31Db942F06E991bB5C8B5E16f19E9e574518b04",
+          "deployBlock": 40395831,
+          "deployedAt": "2026-04-19T00:52:30Z",
+          "deployTx": "0x8dd149d5a080f6ebdefc6e62c1a790f54ae3c6897b69a8787f3e76ce3c4b2ce6"
+        },
+        "nodeRegistry": {
+          "address": "0x7bdD07a40dA09cc0FF9c09Aa89Ae63d8346Fec0e",
+          "deployBlock": 40395831,
+          "deployedAt": "2026-04-19T00:52:30Z",
+          "deployTx": "0x0ab0f7962231f83eb406d639241e6070c64576c045d84df1bb07606da91cfe12"
+        }
       }
     }
-  ],
-  "orphanedStake": {
-    "note": "El nodeit bootstrap tenia 40 USDC en el StakeManager de agosto. requestWithdrawal(40 USDC) hecho el 2026-10-25; executeWithdrawal() se puede llamar desde 2026-11-01T21:49:16Z. Volvio a estacar 40 USDC nuevos en el StakeManager actual.",
-    "orphanedStakeManager": "0xB9bB551A56dd549a781a5038F49F48d3aE779E33",
-    "amountUsdc": "40000000",
-    "unlockAt": "2026-11-01T21:49:16Z"
-  },
-  "notes": "Despliegue de ADR-009 en Base Sepolia. CUATRO contratos: StakeManager, NodeRegistry, IntentSignerGate y SettlementHub (los tres primeros extienden Pausable). Comision 150 bps (ADR-005): el comercio cobra el 98.5% en el acto; 1.05% al nodeit y 0.45% a la tesoreria, acreditados. Pagos ERC-3009 sin gas para el pagador. minStake 40 USDC con 7 dias de aviso para cambiarlo. Registro del nodeit en 3 transacciones: usdc.approve, stakeManager.deposit, nodeRegistry.register. Auditoria externa pendiente antes de mainnet."
+  ]
 }

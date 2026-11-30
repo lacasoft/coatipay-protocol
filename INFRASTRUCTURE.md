@@ -162,7 +162,7 @@ Cuatro contratos no actualizables en Base definen todas las reglas del protocolo
 
 ### Estado del deploy
 
-Los contratos de ADR-009 están desplegados en **Base Sepolia (chainId 84532)**, con el código fuente verificado en Basescan. La fuente canónica de verdad para las direcciones desplegadas, el bloque y los parámetros del constructor es `contracts/deployments/sepolia.json` — ese JSON es lo que leen la API, el node daemon y cualquier integrador. Mainnet permanece bloqueado por la auditoría externa pendiente.
+Los contratos de ADR-009 están desplegados en **Base Sepolia (chainId 84532)**, con el código fuente verificado en Basescan. La fuente canónica de verdad para las direcciones desplegadas, el bloque y los parámetros del constructor es `contracts/deployments/sepolia.json` (`activeDeployment`; lo reemplazado está en `history`). Ningún servicio lee ese JSON al arrancar: la API y el daemon llevan las direcciones en su configuración y las comprueban contra la cadena. `npm run check:despliegues`, en `protocol/`, contrasta el JSON con la cadena, y la CI lo ejecuta. Mainnet permanece bloqueado por la auditoría externa pendiente.
 
 El paso del despliegue de agosto a este fue un corte limpio —contratos nuevos primero, y después API y daemon apuntando a las direcciones nuevas en la misma ventana—: la API y el daemon de esta versión no arrancan contra un hub anterior (su preflight le pide a la cadena `intentIdOf` y compara el resultado), y los anteriores no entienden el hub nuevo. Lo que quedó en el hub de agosto se queda allí: no tenía rescate.
 

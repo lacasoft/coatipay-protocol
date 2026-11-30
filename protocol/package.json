@@ -38,7 +38,8 @@
     "test": "vitest run",
     "generate:vectores": "tsx scripts/generar-vectores.ts",
     "check:vectores": "tsx scripts/generar-vectores.ts --check",
-    "check:dominios": "tsx scripts/verificar-dominios.ts"
+    "check:dominios": "tsx scripts/verificar-dominios.ts",
+    "check:despliegues": "tsx scripts/verificar-despliegues.ts"
   },
   "dependencies": {
     "viem": "^2.55.5"
