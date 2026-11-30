@@ -47,6 +47,10 @@ export const TREASURY_FEE_SHARE = TREASURY_SHARE_BPS / PROTOCOL_FEE_BPS
 // Base is the only settlement chain live today. Lightning was dropped (out of
 // scope); Polygon/Solana are roadmap (Fase 3), added here when implemented.
 export const SUPPORTED_CHAINS = ['base'] as const
+/**
+ * @deprecated Nothing uses it: the API settles with a margin in seconds, not in
+ * blocks (INFRASTRUCTURE §3.5). It will be removed in the next major version.
+ */
 export const BASE_CONFIRMATIONS_REQUIRED = 1
 
 // ── Settlement economics — operator-tunable DEFAULTS (not on-chain invariants) ──
