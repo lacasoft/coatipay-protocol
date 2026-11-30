@@ -162,7 +162,7 @@ Four non-upgradeable contracts on Base define all on-chain protocol rules: `Node
 
 ### Deployment status
 
-The ADR-009 contracts are deployed on **Base Sepolia (chainId 84532)**, source-verified on Basescan. The canonical source of truth for deployed addresses, block and constructor parameters is `contracts/deployments/sepolia.json` — that JSON is what the API, node daemon and any integrator read. Mainnet remains blocked by the pending external audit.
+The ADR-009 contracts are deployed on **Base Sepolia (chainId 84532)**, source-verified on Basescan. The canonical source of truth for deployed addresses, block and constructor parameters is `contracts/deployments/sepolia.json` (`activeDeployment`; what was replaced is in `history`). No service reads that JSON at startup: the API and the daemon carry the addresses in their configuration and check them against the chain. `npm run check:despliegues`, in `protocol/`, checks the JSON against the chain, and CI runs it. Mainnet remains blocked by the pending external audit.
 
 The move from the August deployment to this one was a clean cut — new contracts first, then API and daemon pointed at the new addresses in the same window: the API and daemon of this version do not start against an earlier hub (their preflight asks the chain for `intentIdOf` and compares the result), and the earlier ones do not understand the new hub. What was left in the August hub stays there: it had no rescue.
 

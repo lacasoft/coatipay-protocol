@@ -76,6 +76,19 @@ jobs:
       - name: Build
         run: forge build
 
+      # El manifiesto de despliegues, contra la cadena: código, transacción de
+      # creación, parámetros y roles. Un MISMATCH es un error; que el RPC no
+      # responda, o que este checkout tenga código aún sin desplegar, un aviso.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Deployment manifest matches the chain
+        working-directory: protocol
+        run: |
+          npm ci
+          npm run check:despliegues -- --fuente
+
       - name: Test
         run: forge test -vvv
 
