@@ -536,16 +536,20 @@ Every API request (except health check) requires an `Authorization: Bearer <key>
 
 Key formats:
 ```
-pk_live_xxx   Public key — read-only (GET endpoints)
-sk_live_xxx   Secret key — full access (POST, DELETE)
-pk_test_xxx   Public key — testnet
+sk_live_xxx   Secret key — full access
+pk_live_xxx   Publishable key — only what may be seen in a browser
 sk_test_xxx   Secret key — testnet
+pk_test_xxx   Publishable key — testnet
 ```
+
+A publishable key can retrieve a charge by its id (without its `client_secret`), read the nodeits and verify an x402 payment. Everything else — creating, cancelling, **listing** and summarizing charges, and webhooks — needs the secret key: with a publishable one it is a 403 `insufficient_permissions`. Keys are created and revoked from the dashboard.
 
 Keys are stored in `api_keys.key_hash` as **HMAC-SHA256 with a server-side pepper** (see `lib/auth-hash.ts`). The plaintext key is returned once at creation and never stored. If lost, the key must be regenerated.
 
-> **Manual revocation (current procedure).** No revocation endpoint exists
-> yet; revoking a key today is a two-step operation:
+> **Revocation.** From the dashboard (`POST /v1/account/keys/:id/revoke`, with a
+> session): it marks the key as revoked and drops its auth cache entry, so it
+> stops working without waiting for it to expire (`AUTH_CACHE_TTL_SECONDS`, 60 s
+> by default). Revoking by hand in the database takes both steps:
 >
 > ```sql
 > UPDATE api_keys SET revoked_at = now() WHERE id = 'key_xxx';
@@ -553,11 +557,6 @@ Keys are stored in `api_keys.key_hash` as **HMAC-SHA256 with a server-side peppe
 > ```bash
 > redis-cli DEL "cache:auth:<key_hash>"
 > ```
->
-> The second step is mandatory: the auth lookup is cached
-> (`AUTH_CACHE_TTL_SECONDS`, default 60s) and without the `DEL` the revoked
-> key keeps being accepted until the TTL expires. When the revocation
-> endpoint exists, it will perform both steps atomically.
 
 ### 6.3 Database schema summary
 

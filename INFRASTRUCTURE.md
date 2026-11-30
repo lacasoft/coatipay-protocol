@@ -533,16 +533,20 @@ Cada request de API (excepto health check) requiere un header `Authorization: Be
 
 Formatos de key:
 ```
-pk_live_xxx   Public key — read-only (GET endpoints)
-sk_live_xxx   Secret key — full access (POST, DELETE)
-pk_test_xxx   Public key — testnet
-sk_test_xxx   Secret key — testnet
+sk_live_xxx   Clave secreta — acceso completo
+pk_live_xxx   Clave publicable — solo lo que puede verse en un navegador
+sk_test_xxx   Clave secreta — testnet
+pk_test_xxx   Clave publicable — testnet
 ```
+
+Una clave publicable sirve para consultar un cobro por su id (sin su `client_secret`), consultar los nodeits y verificar un pago x402. Todo lo demás —crear, cancelar, **listar** y resumir cobros, y los webhooks— exige la secreta: con una publicable es 403 `insufficient_permissions`. Las claves se crean y se revocan desde el panel.
 
 Las keys se almacenan en `api_keys.key_hash` como **HMAC-SHA256 con un pepper del servidor** (ver `lib/auth-hash.ts`). La key en texto plano se devuelve una sola vez al momento de la creación y nunca se almacena. Si se pierde, la key debe ser regenerada.
 
-> **Revocación manual (procedimiento actual).** Todavía no existe un endpoint
-> de revocación; revocar una key hoy es una operación de dos pasos:
+> **Revocación.** Desde el panel (`POST /v1/account/keys/:id/revoke`, con
+> sesión): marca la key como revocada y borra su entrada de la caché de auth,
+> para que deje de valer sin esperar a que venza (`AUTH_CACHE_TTL_SECONDS`, 60 s
+> por defecto). Quien la revoque a mano en la base debe hacer los dos pasos:
 >
 > ```sql
 > UPDATE api_keys SET revoked_at = now() WHERE id = 'key_xxx';
@@ -550,11 +554,6 @@ Las keys se almacenan en `api_keys.key_hash` como **HMAC-SHA256 con un pepper de
 > ```bash
 > redis-cli DEL "cache:auth:<key_hash>"
 > ```
->
-> El segundo paso es obligatorio: el lookup de auth está cacheado
-> (`AUTH_CACHE_TTL_SECONDS`, default 60s) y sin el `DEL` la key revocada
-> sigue siendo aceptada hasta que el TTL expire. Cuando exista el endpoint
-> de revocación, hará ambos pasos atómicamente.
 
 ### 6.3 Resumen del schema de la base de datos
 
