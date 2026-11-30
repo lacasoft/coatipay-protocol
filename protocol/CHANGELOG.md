@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.2.1 — sin publicar
+## Unreleased
+
+### Deprecated
+
+- **`BASE_CONFIRMATIONS_REQUIRED`**: nothing uses it. The API settles with a
+  margin in seconds, measured with block timestamps.
+
+## 0.2.1 — 2026-11-19
 
 ### Added
 

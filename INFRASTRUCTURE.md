@@ -147,12 +147,14 @@ $100.00 USDC   = 100,000,000
 
 Lightning fue **considerado y descartado** (fuera de alcance): no se va a implementar y el enum de chains ya no lo incluye. CoatiPay liquida exclusivamente en EVM/USDC — Base hoy, con Polygon y Solana en la hoja de ruta (ver §3.1).
 
-### 3.5 Confirmaciones requeridas por chain
+### 3.5 Margen antes de dar un pago por liquidado
 
-| Chain | Confirmaciones | Tiempo típico |
+| Chain | Margen | Duración de un bloque |
 |---|---|---|
-| Base | 1 | ~2 segundos |
-| Ethereum mainnet (futuro) | 12 | ~2.5 minutos |
+| Base | 10 segundos | ~0,2 segundos (medido en noviembre de 2026) |
+| Ethereum mainnet (futuro) | 12 bloques, ~2.5 minutos | ~12 segundos |
+
+En Base el margen se mide con las horas de los bloques, no contando bloques: cuánto dura un bloque lo decide la red, y pasó de 2 a 0,2 segundos.
 
 ---
 
@@ -666,7 +668,7 @@ El settlement no se dispara por un endpoint HTTP expuesto del nodeit, sino por u
 1. El payer firma off-chain una autorización EIP-712 `ReceiveWithAuthorization` con su propia wallet. El SDK la envía a la API, que **verifica la firma contra la cadena** —cartera normal, ERC-1271 o ERC-6492— y solo entonces la encola (ADR-006).
 2. El daemon del nodeit poletea esa cola, toma una autorización pendiente y submitea `payIntentWithAuthorization` a `SettlementHub.sol`. **El nodeit paga el gas de esta transacción.**
 3. `SettlementHub.sol` jala el USDC del payer, paga el 98.5% al comercio en la misma transacción, acredita el 1.05% al nodeit y el 0.45% a la tesorería, y emite `IntentSettled`. El nodeit cobra lo acreditado con `claim()` cuando le conviene; el daemon lo hace solo.
-4. La API lee el evento `IntentSettled` de la cadena, con margen de confirmaciones, y marca el intent como `settled`. El nodeit no informa de nada: la API no aceptaría su palabra (ADR-007).
+4. La API lee el evento `IntentSettled` de la cadena, con 10 segundos de margen (§3.5), y marca el intent como `settled`. El nodeit no informa de nada: la API no aceptaría su palabra (ADR-007).
 
 El nodeit se autentica ante la API **firmando cada petición con su propia clave** (EIP-191), y la API comprueba en el `NodeRegistry` que esa dirección está registrada, activa y con stake suficiente. El contrato solo mira el stake al registrarse; después lo exige la API en cada petición, y un nodeit que baja del mínimo deja de recibir trabajo en 30 segundos como mucho (ADR-008). No hay un secreto compartido entre los dos: antes lo había, y cualquiera que lo tuviera podía hacerse pasar por cualquier nodeit. El comercio nunca define una dirección de pago — el USDC va del payer al comercio dentro de la misma transacción del contrato.
 
@@ -854,7 +856,7 @@ relay.x402.middleware({ price: 50000 }) // $0.05  → enrutado
         ▼
 [La API lo lee de la cadena]  status: settled
   Su reconciliador lee IntentSettled (cursor persistente,
-  margen de confirmaciones, detección de reorganizaciones)
+  margen de 10 s, detección de reorganizaciones)
   Marca el intent como settled en PostgreSQL
   Encola la entrega del webhook
         │
@@ -1001,7 +1003,7 @@ La asignación del treasury la decide la Fundación; el balance es públicamente
 **Double-spend**
 
 *Amenaza:* El payer firma una autorización y luego intenta una reorganización de chain para revertir el settlement.
-*Mitigación:* El settlement es una sola transacción de `SettlementHub.sol`; el intent solo pasa a `settled` cuando el evento `IntentSettled` se confirma on-chain. La arquitectura L2 de Base hace que las reorganizaciones más allá de 1 bloque sean extremadamente improbables. Para transacciones de alto valor, los comercios pueden esperar confirmaciones adicionales antes de despachar.
+*Mitigación:* El settlement es una sola transacción de `SettlementHub.sol`; el intent solo pasa a `settled` cuando el evento `IntentSettled` se confirma on-chain. La API lo lee con 10 segundos de margen (§3.5). Si una reorganización se lleva un bloque ya leído, relee lo que aún no es definitivo y como mínimo los 30 minutos anteriores; un pago que desaparece queda señalado para revisarlo con el comercio. Base tarda 15-19 minutos en finalizar (medido en noviembre de 2026): para importes altos, el comercio puede esperar a que el bloque sea `finalized` antes de despachar.
 
 ### 12.2 Qué está explícitamente fuera de alcance
 

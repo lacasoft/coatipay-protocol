@@ -147,12 +147,14 @@ $100.00 USDC   = 100,000,000
 
 Lightning was **considered and dropped** (out of scope): it will not be implemented, and the chain enum no longer includes it. CoatiPay settles exclusively on EVM/USDC — Base today, with Polygon and Solana on the roadmap (see §3.1).
 
-### 3.5 Chain confirmations required
+### 3.5 Margin before a payment counts as settled
 
-| Chain | Confirmations | Typical time |
+| Chain | Margin | Block time |
 |---|---|---|
-| Base | 1 | ~2 seconds |
-| Ethereum mainnet (future) | 12 | ~2.5 minutes |
+| Base | 10 seconds | ~0.2 seconds (measured in November 2026) |
+| Ethereum mainnet (future) | 12 blocks, ~2.5 minutes | ~12 seconds |
+
+On Base the margin is measured with block timestamps, not by counting blocks: how long a block lasts is up to the network, and it went from 2 to 0.2 seconds.
 
 ---
 
@@ -669,7 +671,7 @@ Settlement is not triggered by an exposed HTTP endpoint on the nodeit, but by an
 1. The payer signs an EIP-712 `ReceiveWithAuthorization` authorization off-chain with their own wallet. The SDK sends it to the API, which **verifies the signature against the chain** — plain wallet, ERC-1271 or ERC-6492 — and only then queues it (ADR-006).
 2. The nodeit daemon polls that queue, takes a pending authorization, and submits `payIntentWithAuthorization` to `SettlementHub.sol`. **The nodeit pays the gas for this transaction.**
 3. `SettlementHub.sol` pulls the payer's USDC, pays 98.5% to the merchant in the same transaction, credits 1.05% to the nodeit and 0.45% to the treasury, and emits `IntentSettled`. The nodeit collects what is credited with `claim()` when it suits it; the daemon does it on its own.
-4. The API reads the `IntentSettled` event from the chain, with a confirmation margin, and marks the intent as `settled`. The node reports nothing: the API would not take its word (ADR-007).
+4. The API reads the `IntentSettled` event from the chain, with a 10-second margin (§3.5), and marks the intent as `settled`. The node reports nothing: the API would not take its word (ADR-007).
 
 The nodeit authenticates to the API by **signing every request with its own key** (EIP-191), and the API checks in the `NodeRegistry` that the address is registered, active and sufficiently staked. The contract only looks at the stake on registration; after that the API enforces it on every request, and a nodeit that drops below the minimum stops receiving work within 30 seconds at most (ADR-008). There is no shared secret between them: there used to be one, and whoever held it could impersonate any nodeit. The merchant never defines a payment address — the USDC moves from payer to merchant within the same contract transaction.
 
@@ -857,7 +859,7 @@ relay.x402.middleware({ price: 50000 }) // $0.05  → routed
         ▼
 [The API reads the chain]     status: settled
   Its reconciler reads IntentSettled (durable cursor,
-  confirmation margin, reorg detection)
+  10 s margin, reorg detection)
   Marks the intent as settled in PostgreSQL
   Queues webhook delivery
         │
@@ -1004,7 +1006,7 @@ Treasury allocation is decided by the Foundation; the balance is publicly visibl
 **Double-spend**
 
 *Threat:* The payer signs an authorization and then attempts a chain reorganization to reverse the settlement.
-*Mitigation:* Settlement is a single `SettlementHub.sol` transaction; the intent only moves to `settled` when the `IntentSettled` event is confirmed on-chain. Base's L2 architecture makes reorganizations past 1 block extremely unlikely. For high-value transactions, merchants can wait for additional confirmations before fulfilling.
+*Mitigation:* Settlement is a single `SettlementHub.sol` transaction; the intent only moves to `settled` when the `IntentSettled` event is confirmed on-chain. The API reads it with a 10-second margin (§3.5). If a reorganization takes away a block already read, it re-reads what is not final yet and at least the previous 30 minutes; a payment that disappears is flagged for review with the merchant. Base takes 15-19 minutes to finalize (measured in November 2026): for large amounts, the merchant can wait until the block is `finalized` before fulfilling.
 
 ### 12.2 What is explicitly out of scope
 

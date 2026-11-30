@@ -536,7 +536,7 @@ TREASURY_SHARE_BPS       = 45            (0.45% del monto)
 DEFAULT_INTENT_TTL       = 1800          (30 minutos)
 STAKE_WITHDRAWAL_DAYS    = 7
 ROUTING_CANDIDATES       = 5
-BASE_CONFIRMATIONS       = 1
+SETTLEMENT_MARGIN        = 10 segundos   (en Base, con las horas de los bloques)
 SCORE_CACHE_TTL          = 60 segundos
 ```
 
