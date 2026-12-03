@@ -89,7 +89,12 @@ jobs:
           npm ci
           npm run check:despliegues -- --fuente
 
+      # El perfil `ci` de foundry.toml: 1000 corridas por fuzz y 1024 × 64 por
+      # invariante (el local usa 256 × 32). Estaba definido pero la CI no lo
+      # usaba, y el documento de alcance lo declaraba como deuda.
       - name: Test
+        env:
+          FOUNDRY_PROFILE: ci
         run: forge test -vvv
 
       - name: Format check
