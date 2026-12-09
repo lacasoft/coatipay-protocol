@@ -23,6 +23,7 @@ For the current fee values, consult ADR-005; older fee figures in ADR-001 throug
 | [007](./007-liquidaciones-leidas-de-la-cadena.md) | La API lee de la cadena qué se pagó; el nodeit no informa de nada | 🟢 Aceptado | 2026-09-27 | — (off-chain only; replaces the node-side event watcher of ADR-003) |
 | [008](./008-stake-minimo-exigido-al-repartir-trabajo.md) | El stake mínimo se exige al repartir el trabajo, no en el contrato | 🟢 Aceptado | 2026-10-06 | — (off-chain only; no contract changes) |
 | [009](./009-una-parte-que-falla-no-detiene-a-las-demas.md) | Una parte que falla no detiene a las demás | 🟢 Aceptado | 2026-10-25 | ADR-001 (push split to operator/treasury); ADR-004 (intentSigner as multisig); ADR-008 (`setMinStake` increase-only) |
+| [010](./010-reembolsos.md) | Reembolsos y cancelaciones | 🟡 Propuesto | 2026-12-09 | — (no cambia contratos) |
 
 ## Status legend
 
