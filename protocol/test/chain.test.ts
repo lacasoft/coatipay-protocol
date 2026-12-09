@@ -5,6 +5,7 @@ import {
   PUBLIC_RPC_URLS,
   parseRpcUrlList,
   resolveRpcUrls,
+  verifyRefundTransfer,
   verifyUsdcTransfer,
 } from '../src'
 
@@ -181,6 +182,196 @@ describe('verifyUsdcTransfer', () => {
     const log = transferLog({ value: 50_000n })
     const { client } = cliente(recibo([{ ...log, topics: log.topics.slice(0, 2) }]))
     expect((await verifyUsdcTransfer(client, TX, DESTINO, 50_000, USDC)).valid).toBe(false)
+  })
+})
+
+// ── verifyRefundTransfer (ADR-010 §5.3) ─────────────────────────────
+
+// El comercio devuelve desde su cartera de cobro (DESTINO, arriba) o desde una
+// cartera de origen registrada; el reembolso va al PAGADOR.
+const COBRO = DESTINO
+const REGISTRADA = '0x90F79bf6EB2c4f870365E785982E1f101E93b906'
+const BLOQUE_DEL_PAGO = 1_000n
+
+function transferDe(opts: { from: string; to?: string; value: bigint; token?: string }) {
+  return {
+    address: opts.token ?? USDC,
+    topics: encodeEventTopics({
+      abi: [TRANSFER],
+      eventName: 'Transfer',
+      args: { from: opts.from as Hex, to: (opts.to ?? PAGADOR) as Hex },
+    }),
+    data: toHex(opts.value, { size: 32 }),
+  }
+}
+
+function reciboEn(logs: unknown[], blockNumber = BLOQUE_DEL_PAGO + 1n, status: 'success' | 'reverted' = 'success') {
+  return { status, logs, blockNumber }
+}
+
+const reembolso = (extra: Partial<Parameters<typeof verifyRefundTransfer>[1]> = {}) => ({
+  txHash: TX,
+  usdcAddress: USDC,
+  allowedSources: [COBRO, REGISTRADA],
+  destination: PAGADOR,
+  amount: 50_000n,
+  afterBlock: BLOQUE_DEL_PAGO,
+  ...extra,
+})
+
+describe('verifyRefundTransfer', () => {
+  it('acepta una transferencia de una cartera de origen al pagador por el importe exacto', async () => {
+    const { client, getTransactionReceipt } = cliente(reciboEn([transferDe({ from: COBRO, value: 50_000n })]))
+    expect(await verifyRefundTransfer(client, reembolso())).toEqual({
+      valid: true,
+      from: COBRO,
+      blockNumber: BLOQUE_DEL_PAGO + 1n,
+    })
+    expect(getTransactionReceipt).toHaveBeenCalledWith({ hash: TX })
+  })
+
+  it('acepta cualquier cartera de origen, y dice de cuál salió (con checksum)', async () => {
+    const { client } = cliente(reciboEn([transferDe({ from: REGISTRADA.toLowerCase(), value: 50_000n })]))
+    const r = await verifyRefundTransfer(client, reembolso({ allowedSources: [COBRO, REGISTRADA.toLowerCase()] }))
+    expect(r.valid).toBe(true)
+    expect(r.from).toBe(REGISTRADA)
+  })
+
+  it('acepta el importe como number', async () => {
+    const { client } = cliente(reciboEn([transferDe({ from: COBRO, value: 50_000n })]))
+    expect((await verifyRefundTransfer(client, reembolso({ amount: 50_000 }))).valid).toBe(true)
+  })
+
+  it('no distingue mayúsculas en destino, orígenes ni USDC', async () => {
+    const { client } = cliente(reciboEn([transferDe({ from: COBRO, value: 50_000n, token: USDC.toLowerCase() })]))
+    const r = await verifyRefundTransfer(
+      client,
+      reembolso({
+        usdcAddress: USDC.toUpperCase().replace('0X', '0x'),
+        destination: PAGADOR.toLowerCase(),
+        allowedSources: [COBRO.toUpperCase().replace('0X', '0x')],
+      }),
+    )
+    expect(r.valid).toBe(true)
+  })
+
+  // A diferencia de x402, pagar de más no es ese reembolso.
+  it('rechaza un importe mayor o menor', async () => {
+    for (const value of [50_001n, 49_999n]) {
+      const { client } = cliente(reciboEn([transferDe({ from: COBRO, value })]))
+      expect(await verifyRefundTransfer(client, reembolso())).toEqual({
+        valid: false,
+        reason: 'wrong_amount',
+        blockNumber: BLOQUE_DEL_PAGO + 1n,
+      })
+    }
+  })
+
+  // Lo que impide D7: quien robe la clave de API no puede pagar el reembolso
+  // con su dinero y dejar el registro diciendo que el comercio devolvió.
+  it('rechaza una transferencia que no sale de una cartera de origen', async () => {
+    const { client } = cliente(reciboEn([transferDe({ from: OTRO, value: 50_000n })]))
+    expect((await verifyRefundTransfer(client, reembolso())).reason).toBe('source_not_allowed')
+  })
+
+  it('el pagador nunca es origen de su propio reembolso, aunque esté en la lista', async () => {
+    const { client } = cliente(reciboEn([transferDe({ from: PAGADOR, value: 50_000n })]))
+    const r = await verifyRefundTransfer(client, reembolso({ allowedSources: [COBRO, PAGADOR.toLowerCase()] }))
+    expect(r.reason).toBe('source_not_allowed')
+  })
+
+  it('lanza si no queda ninguna cartera de origen distinta del destino', async () => {
+    const { client } = cliente(reciboEn([]))
+    await expect(verifyRefundTransfer(client, reembolso({ allowedSources: [] }))).rejects.toThrow()
+    await expect(verifyRefundTransfer(client, reembolso({ allowedSources: [PAGADOR] }))).rejects.toThrow()
+  })
+
+  it('lanza con un importe cero o negativo', async () => {
+    const { client } = cliente(reciboEn([]))
+    await expect(verifyRefundTransfer(client, reembolso({ amount: 0n }))).rejects.toThrow()
+    await expect(verifyRefundTransfer(client, reembolso({ amount: -1 }))).rejects.toThrow()
+  })
+
+  it('rechaza una transferencia a otro destinatario', async () => {
+    const { client } = cliente(reciboEn([transferDe({ from: COBRO, to: OTRO, value: 50_000n })]))
+    expect((await verifyRefundTransfer(client, reembolso())).reason).toBe('wrong_recipient')
+  })
+
+  it('rechaza una transferencia del mismo bloque del pago o anterior', async () => {
+    for (const bloque of [BLOQUE_DEL_PAGO, BLOQUE_DEL_PAGO - 1n]) {
+      const { client } = cliente(reciboEn([transferDe({ from: COBRO, value: 50_000n })], bloque))
+      expect(await verifyRefundTransfer(client, reembolso())).toEqual({
+        valid: false,
+        reason: 'transfer_before_payment',
+        blockNumber: bloque,
+      })
+    }
+  })
+
+  it('rechaza una transacción revertida aunque traiga el evento', async () => {
+    const { client } = cliente(reciboEn([transferDe({ from: COBRO, value: 50_000n })], undefined, 'reverted'))
+    expect((await verifyRefundTransfer(client, reembolso())).reason).toBe('transaction_failed')
+  })
+
+  it('ignora el Transfer de otro token y otros eventos del USDC', async () => {
+    const aprobacion = {
+      address: USDC,
+      topics: encodeEventTopics({ abi: [APPROVAL], eventName: 'Approval', args: { owner: COBRO, spender: PAGADOR } }),
+      data: toHex(50_000n, { size: 32 }),
+    }
+    const { client } = cliente(
+      reciboEn([transferDe({ from: COBRO, value: 50_000n, token: OTRO_TOKEN }), aprobacion]),
+    )
+    expect((await verifyRefundTransfer(client, reembolso())).reason).toBe('no_usdc_transfer_found')
+  })
+
+  // Un multisig o un lote puede emitir otros Transfer: vale cualquiera que cuadre.
+  it('encuentra el Transfer que cuadra entre otros, en cualquier posición', async () => {
+    const { client } = cliente(
+      reciboEn([
+        transferDe({ from: COBRO, to: OTRO, value: 50_000n }),
+        transferDe({ from: COBRO, value: 1n }),
+        transferDe({ from: OTRO, value: 50_000n }),
+        transferDe({ from: REGISTRADA, value: 50_000n }),
+      ]),
+    )
+    const r = await verifyRefundTransfer(client, reembolso())
+    expect(r.valid).toBe(true)
+    expect(r.from).toBe(REGISTRADA)
+  })
+
+  it('el motivo dice qué no cuadra: destino, luego origen, luego importe', async () => {
+    const motivo = async (logs: unknown[]) =>
+      (await verifyRefundTransfer(cliente(reciboEn(logs)).client, reembolso())).reason
+    // origen y destino buenos en Transfer distintos no son un reembolso
+    expect(
+      await motivo([transferDe({ from: COBRO, to: OTRO, value: 50_000n }), transferDe({ from: OTRO, value: 50_000n })]),
+    ).toBe('source_not_allowed')
+    expect(
+      await motivo([transferDe({ from: OTRO, value: 50_000n }), transferDe({ from: COBRO, value: 7n })]),
+    ).toBe('wrong_amount')
+  })
+
+  it('un evento sin destinatario indexado no se da por bueno', async () => {
+    const log = transferDe({ from: COBRO, value: 50_000n })
+    const { client } = cliente(reciboEn([{ ...log, topics: log.topics.slice(0, 2) }]))
+    expect((await verifyRefundTransfer(client, reembolso())).valid).toBe(false)
+  })
+
+  it('un Transfer con un tema de más no es el del USDC', async () => {
+    const log = transferDe({ from: COBRO, value: 50_000n })
+    const { client } = cliente(reciboEn([{ ...log, topics: [...log.topics, toHex(1n, { size: 32 })] }]))
+    expect((await verifyRefundTransfer(client, reembolso())).reason).toBe('no_usdc_transfer_found')
+  })
+
+  it('devuelve verification_failed y conserva el error si el RPC falla', async () => {
+    const fallo = new Error('RPC caído')
+    const { client } = cliente(fallo)
+    expect(await verifyRefundTransfer(client, reembolso())).toEqual({
+      valid: false,
+      reason: 'verification_failed',
+      error: fallo,
+    })
   })
 })
 

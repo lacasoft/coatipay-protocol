@@ -9,7 +9,7 @@
 //
 // Callers must pass amounts in USDC base units (6 decimals).
 
-import { createPublicClient, fallback, http, type PublicClient, type Transport } from 'viem'
+import { createPublicClient, fallback, getAddress, http, type PublicClient, type Transport } from 'viem'
 import { base, baseSepolia } from 'viem/chains'
 
 /**
@@ -145,6 +145,108 @@ export async function verifyUsdcTransfer(
   } catch (err) {
     // Distinguish RPC/transient failures from "tx not found / invalid" —
     // callers should log so operators can tell why settlement keeps failing.
+    return { valid: false, reason: 'verification_failed', error: err }
+  }
+}
+
+export interface VerifyRefundTransferParams {
+  txHash: `0x${string}`
+  usdcAddress: string
+  /**
+   * The merchant's refund sources (ADR-010 §5.2): the wallet that received
+   * the payment, its current wallet, and the ones it registered. The transfer
+   * must come from one of them.
+   */
+  allowedSources: readonly string[]
+  /** The wallet that paid (`payer_address`): the only possible destination. */
+  destination: string
+  /** USDC base units (6 decimals). The transfer must be for exactly this. */
+  amount: bigint | number
+  /** The block of the payment. The transfer must be in a later block. */
+  afterBlock: bigint
+}
+
+export type VerifyRefundTransferReason =
+  /** The transaction reverted. */
+  | 'transaction_failed'
+  /** The transaction is in the payment's block or before it. */
+  | 'transfer_before_payment'
+  /** It has no USDC `Transfer`. */
+  | 'no_usdc_transfer_found'
+  /** No USDC `Transfer` goes to the destination. */
+  | 'wrong_recipient'
+  /** USDC reaches the destination, but not from a refund source. */
+  | 'source_not_allowed'
+  /** From a refund source to the destination, but not for the exact amount. */
+  | 'wrong_amount'
+  /** The receipt could not be read (RPC down, unknown transaction): retry. */
+  | 'verification_failed'
+
+export interface VerifyRefundTransferResult {
+  valid: boolean
+  reason?: VerifyRefundTransferReason
+  /** The source the refund came from (EIP-55), when `valid`. */
+  from?: `0x${string}`
+  /** The block of the transaction, when it could be read. */
+  blockNumber?: bigint
+  /** Original error from viem/RPC, if any. */
+  error?: unknown
+}
+
+/**
+ * Verifies a refund made by hand (ADR-010 §5.3): a transaction the merchant
+ * sent itself and registered by `tx_hash`. Valid only if it has a USDC
+ * `Transfer` that is, all at once, **from** one of the merchant's refund
+ * sources, **to** the payer, for **exactly** the refund's amount, in a block
+ * **after** the payment. Any such log counts, wherever it sits in the
+ * transaction (a multisig or a batch can emit others).
+ *
+ * Not `verifyUsdcTransfer`: that one is for x402, ignores the sender and
+ * accepts more than the amount. A refund must name who paid it back, and
+ * paying more than the refund is not that refund.
+ *
+ * Does not check that the transaction was not already used by another refund:
+ * that is the API's record.
+ */
+export async function verifyRefundTransfer(
+  client: ChainClient,
+  params: VerifyRefundTransferParams,
+): Promise<VerifyRefundTransferResult> {
+  const destination = params.destination.toLowerCase()
+  const amount = BigInt(params.amount)
+  if (amount <= 0n) throw new Error('verifyRefundTransfer: amount must be positive')
+  // The destination is never a source: a payer cannot "refund" themselves.
+  const sources = new Set(params.allowedSources.map((s) => s.toLowerCase()).filter((s) => s !== destination))
+  if (sources.size === 0) throw new Error('verifyRefundTransfer: no refund source other than the destination')
+
+  try {
+    const receipt = await client.getTransactionReceipt({ hash: params.txHash })
+    const blockNumber = receipt.blockNumber
+
+    if (receipt.status !== 'success') return { valid: false, reason: 'transaction_failed', blockNumber }
+    if (blockNumber <= params.afterBlock) return { valid: false, reason: 'transfer_before_payment', blockNumber }
+
+    const usdc = params.usdcAddress.toLowerCase()
+    const transfers = receipt.logs
+      .filter((log) => log.address.toLowerCase() === usdc && log.topics[0] === TRANSFER_TOPIC && log.topics.length === 3)
+      .map((log) => ({
+        from: `0x${log.topics[1]?.slice(26)}`.toLowerCase(),
+        to: `0x${log.topics[2]?.slice(26)}`.toLowerCase(),
+        value: BigInt(log.data),
+      }))
+    if (transfers.length === 0) return { valid: false, reason: 'no_usdc_transfer_found', blockNumber }
+
+    const toPayer = transfers.filter((t) => t.to === destination)
+    if (toPayer.length === 0) return { valid: false, reason: 'wrong_recipient', blockNumber }
+
+    const fromSource = toPayer.filter((t) => sources.has(t.from))
+    if (fromSource.length === 0) return { valid: false, reason: 'source_not_allowed', blockNumber }
+
+    const match = fromSource.find((t) => t.value === amount)
+    if (!match) return { valid: false, reason: 'wrong_amount', blockNumber }
+
+    return { valid: true, from: getAddress(match.from), blockNumber }
+  } catch (err) {
     return { valid: false, reason: 'verification_failed', error: err }
   }
 }
