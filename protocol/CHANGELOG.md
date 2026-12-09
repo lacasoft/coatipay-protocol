@@ -1,6 +1,63 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — Unreleased
+
+Refunds (ADR-010, «Reembolsos y cancelaciones»). The merchant refunds the
+payer by signing a USDC `TransferWithAuthorization` from one of its refund
+sources; an API relayer only pays the gas. No contract changes.
+**Breaking (types only)**: `WebhookEvent` is now a union, and `PaymentIntent`
+gains three required fields.
+
+### Added
+
+- **`refundNonce(id)`**: the ERC-3009 nonce of a refund,
+  `keccak256(abi.encode(keccak256("CoatiPay refund"), keccak256(utf8(id))))`.
+  It throws on anything that is not a refund id. A signature executes that
+  refund once, and a refund nonce never equals a payment's.
+- **`REFUND_ID_PATTERN`** and **`isRefundId(id)`**: `re_` followed by ASCII
+  letters, digits, `_` or `-`.
+- **`refundTypedData(params)`**: the EIP-712 typed data the merchant signs, on
+  the USDC domain of the network. It rejects zero or malformed addresses,
+  source equal to destination, a zero amount, and a window that closes before
+  it opens. **`REFUND_AUTHORIZATION_TTL_SECONDS`** (3600) is the window the
+  API prepares.
+- **`TRANSFER_WITH_AUTHORIZATION_TYPES`**: the ERC-3009 struct. It has the same
+  fields as `ReceiveWithAuthorization`, but a different digest. Its typehash
+  was checked against the deployed USDC contract on both networks.
+- **`refundSourceProofMessage(proof)`** and
+  **`parseRefundSourceProofMessage(text)`**: the text a wallet signs to become
+  a refund source (merchant, wallet, network and time). Parsing accepts only
+  the exact canonical text. **`REFUND_SOURCE_PROOF_MAX_AGE_SECONDS`** is 600.
+- **`verifyRefundTransfer(client, params)`**: checks a refund made by hand
+  (`tx_hash`). It needs a USDC `Transfer` from a refund source, to the payer,
+  for exactly the amount, in a block after the payment's. Use it instead of
+  `verifyUsdcTransfer`, which ignores the sender and accepts more.
+- Types **`Refund`**, `RefundStatus`, `RefundReason`, `RefundMethod`,
+  `RefundFailureCode`, `CreateRefundParams` and `RefundSource`.
+- **12 error codes**. Validation (400): `refund_signature_invalid`,
+  `refund_signature_expired`, `refund_source_not_allowed`,
+  `refund_source_proof_invalid`, `refund_transfer_not_matching`. Not found
+  (404): `refund_not_found`. Conflict (409): `payment_intent_not_settled`,
+  `refund_amount_exceeds_available`, `refund_not_cancelable`,
+  `refund_source_insufficient_balance`, `payer_blacklisted`. Unavailable (503):
+  `usdc_paused`. Their reference pages have to be published before the API
+  emits them.
+- Shared vector **`reembolso.json`**. It covers id shape, nonces, signed
+  authorizations per network with the body of
+  `POST /v1/refunds/:id/signature`, rejected inputs, and source proofs with
+  their signatures.
+
+### Changed
+
+- **`WebhookEvent`** is a discriminated union. `payment_intent.*` events carry
+  a `PaymentIntent`, and `refund.*` events (`created`, `processing`,
+  `succeeded`, `failed`, `canceled`) carry a `Refund`. Code that read
+  `event.data` as a `PaymentIntent` without checking `event.type` no longer
+  compiles. New types: `PaymentIntentEventType` and `RefundEventType`.
+- **`PaymentIntent`** gains three required fields:
+  - `amount_refunded`;
+  - `refund_status` (`PaymentRefundStatus`: `none | partial | full`);
+  - `cancel_requested_at`.
 
 ### Deprecated
 

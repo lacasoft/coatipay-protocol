@@ -54,6 +54,14 @@ export const RECEIVE_WITH_AUTHORIZATION_TYPES: { ReceiveWithAuthorization: Eip71
   ],
 }
 
+/// EIP-712 type tuple for the ERC-3009 `TransferWithAuthorization` struct: the
+/// same fields as `ReceiveWithAuthorization`, another primary type (so another
+/// digest). Refunds use it (ADR-010): the merchant signs it, any relayer can
+/// submit it, and USDC moves straight from the merchant's wallet to the payer.
+export const TRANSFER_WITH_AUTHORIZATION_TYPES: { TransferWithAuthorization: Eip712Field[] } = {
+  TransferWithAuthorization: RECEIVE_WITH_AUTHORIZATION_TYPES.ReceiveWithAuthorization.map((f) => ({ ...f })),
+}
+
 export interface UsdcEip712Domain {
   name: string
   version: string

@@ -19,7 +19,7 @@
 import { createHmac } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { domainSeparator, hashTypedData } from 'viem'
+import { domainSeparator, hashMessage, hashTypedData } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { docUrl, ERROR_CATALOG, type ErrorCategory, type ErrorDefinition } from '../src/errors'
 import {
@@ -28,6 +28,16 @@ import {
   usdcDomain,
 } from '../src/erc3009'
 import { intentIdOf, intentRef, isPaymentIntentId, PAYMENT_INTENT_ID_PATTERN } from '../src/intent'
+import {
+  isRefundId,
+  parseRefundSourceProofMessage,
+  REFUND_AUTHORIZATION_TTL_SECONDS,
+  REFUND_ID_PATTERN,
+  REFUND_SOURCE_PROOF_MAX_AGE_SECONDS,
+  refundNonce,
+  refundSourceProofMessage,
+  refundTypedData,
+} from '../src/refund'
 
 export const DIRECTORIO = resolve(__dirname, '../vectors')
 
@@ -196,6 +206,199 @@ async function vectoresAutorizacion() {
     descripcion:
       'Autorizaciones ERC-3009 ReceiveWithAuthorization. Dominio EIP-712: el del USDC de la red (name "USDC" en Base Sepolia y "USD Coin" en Base, version "2"). La clave de prueba es pública (cuenta 0 de Anvil): la firma es determinista (RFC 6979) y con s bajo.',
     casos,
+  }
+}
+
+// ── reembolsos (ADR-010) ───────────────────────────────────────────
+
+/// El pagador del cobro que se reembolsa: la cuenta 3 de Anvil/Hardhat. El
+/// comercio firma con la clave de prueba (cuenta 0): es su cartera de origen.
+const PAGADOR_DEL_COBRO = '0x90F79bf6EB2c4f870365E785982E1f101E93b906' as const
+
+async function vectoresReembolso() {
+  const comercio = privateKeyToAccount(CLAVE_DE_PRUEBA)
+
+  // ── forma del id ──
+  const aceptados = ['re_V1StGXR8_Z5jdHi6B-myT0k1', 're_a', 're_-_-']
+  const rechazadosId: { id: string; motivo: string }[] = [
+    { id: '', motivo: 'vacío' },
+    { id: 're_', motivo: 'nada después del prefijo' },
+    { id: 'RE_abc', motivo: 'el prefijo va en minúsculas' },
+    { id: 'pi_V1StGXR8_Z5jdHi6B-myT', motivo: 'es un id de cobro: su nonce no sería el de ningún reembolso' },
+    { id: 're_abc/cancel', motivo: '`/` cambiaría la ruta' },
+    { id: 're_abc\n', motivo: 'salto de línea final: el `$` de Python (re.match) y PHP (sin D) lo acepta' },
+    { id: ' re_abc', motivo: 'espacio delante' },
+    { id: 're_ñandú', motivo: 'no ASCII' },
+    { id: `0x${'ab'.repeat(32)}`, motivo: 'ya es un bytes32, no el id del reembolso' },
+  ]
+  for (const id of aceptados) {
+    if (!isRefundId(id)) throw new Error(`aceptado que no cumple la forma: ${JSON.stringify(id)}`)
+  }
+  for (const { id } of rechazadosId) {
+    if (isRefundId(id)) throw new Error(`rechazado que cumple la forma: ${JSON.stringify(id)}`)
+    let lanzo = false
+    try {
+      refundNonce(id)
+    } catch {
+      lanzo = true
+    }
+    if (!lanzo) throw new Error(`refundNonce no rechaza: ${JSON.stringify(id)}`)
+  }
+
+  // ── autorización TransferWithAuthorization ──
+  const validAfter = 1_789_996_400n
+  const validBefore = validAfter + BigInt(REFUND_AUTHORIZATION_TTL_SECONDS)
+  const autorizaciones = []
+  for (const [red, refundId, importe] of [
+    ['base-sepolia', 're_V1StGXR8_Z5jdHi6B-myT0k1', 1_500_000n],
+    ['base', 're_V1StGXR8_Z5jdHi6B-myT0k1', 1_500_000n],
+    ['base-sepolia', 're_a', 1n],
+  ] as const satisfies readonly [SupportedChain, string, bigint][]) {
+    const tipado = refundTypedData({
+      chain: red,
+      from: comercio.address,
+      to: PAGADOR_DEL_COBRO,
+      value: importe,
+      validAfter,
+      validBefore,
+      refundId,
+    })
+    const firma = await comercio.signTypedData(tipado)
+    const m = tipado.message
+    autorizaciones.push({
+      entrada: {
+        chain: red,
+        refund_id: refundId,
+        source: comercio.address,
+        destination: PAGADOR_DEL_COBRO,
+        amount: importe.toString(),
+        source_private_key: CLAVE_DE_PRUEBA,
+        valid_after: validAfter.toString(),
+        valid_before: validBefore.toString(),
+      },
+      esperado: {
+        domain: tipado.domain,
+        domain_separator: domainSeparator({ domain: tipado.domain }),
+        primary_type: tipado.primaryType,
+        message: {
+          from: m.from,
+          to: m.to,
+          value: m.value.toString(),
+          validAfter: m.validAfter.toString(),
+          validBefore: m.validBefore.toString(),
+          nonce: m.nonce,
+        },
+        digest: hashTypedData(tipado),
+        signature: firma,
+        /// El cuerpo de `POST /v1/refunds/:id/signature`.
+        api_body: {
+          from: comercio.address,
+          valid_after: validAfter.toString(),
+          valid_before: validBefore.toString(),
+          signature: firma,
+        },
+      },
+    })
+  }
+  const base = {
+    chain: 'base-sepolia' as const,
+    from: comercio.address,
+    to: PAGADOR_DEL_COBRO,
+    value: 1_500_000n,
+    validAfter,
+    validBefore,
+    refundId: 're_a',
+  }
+  const rechazadasAut = [
+    { cambio: { to: comercio.address }, motivo: 'el origen es el destino' },
+    { cambio: { from: '0x0000000000000000000000000000000000000000' }, motivo: 'origen cero' },
+    { cambio: { to: '0x1234' }, motivo: 'el destino no es una dirección' },
+    { cambio: { value: 0n }, motivo: 'importe cero' },
+    { cambio: { validBefore: validAfter }, motivo: 'la ventana se cierra cuando se abre' },
+    { cambio: { refundId: 'pi_a' }, motivo: 'no es un id de reembolso' },
+  ].map(({ cambio, motivo }) => {
+    const p = { ...base, ...cambio }
+    let lanzo = false
+    try {
+      refundTypedData(p)
+    } catch {
+      lanzo = true
+    }
+    if (!lanzo) throw new Error(`refundTypedData no rechaza: ${motivo}`)
+    return {
+      entrada: {
+        chain: p.chain,
+        refund_id: p.refundId,
+        source: p.from,
+        destination: p.to,
+        amount: p.value.toString(),
+        valid_after: p.validAfter.toString(),
+        valid_before: p.validBefore.toString(),
+      },
+      motivo,
+    }
+  })
+
+  // ── prueba de que una cartera es del comercio ──
+  const pruebas = []
+  for (const [merchantId, address, chainId] of [
+    ['mid_3f9a1c0e5b7d2a4c6e8f0a1b', comercio.address, 84532],
+    // en minúsculas: el mensaje lleva siempre el checksum EIP-55
+    ['mid_3f9a1c0e5b7d2a4c6e8f0a1b', comercio.address.toLowerCase(), 8453],
+  ] as const) {
+    const issuedAt = 1_789_996_400
+    const mensaje = refundSourceProofMessage({ merchantId, address, chainId, issuedAt })
+    pruebas.push({
+      entrada: { merchant_id: merchantId, address, chain_id: chainId, issued_at: issuedAt },
+      esperado: {
+        message: mensaje,
+        /// EIP-191: keccak256("\x19Ethereum Signed Message:\n" + longitud en bytes + mensaje).
+        hash: hashMessage(mensaje),
+        signature: await comercio.signMessage({ message: mensaje }),
+      },
+    })
+  }
+  const valido = pruebas[0]?.esperado.message as string
+  const mensajesRechazados = [
+    { message: valido.replace(comercio.address, comercio.address.toLowerCase()), motivo: 'cartera sin checksum' },
+    { message: `${valido}\n`, motivo: 'salto de línea final' },
+    { message: `${valido}\nOtra: 1`, motivo: 'una línea de más' },
+    { message: valido.replace('CoatíPay', 'CoatiPay'), motivo: 'otro título' },
+    { message: valido.replace('Z', '.000Z'), motivo: 'la fecha con fracción' },
+    { message: valido.replace('\n', '\r\n'), motivo: 'saltos de línea CRLF' },
+    { message: valido.replace('mid_', 'pi_'), motivo: 'no es un id de comercio' },
+  ]
+  for (const { message, motivo } of mensajesRechazados) {
+    if (message === valido) throw new Error(`el rechazado no cambia el mensaje: ${motivo}`)
+    if (parseRefundSourceProofMessage(message) !== null) throw new Error(`se acepta: ${motivo}`)
+  }
+
+  return {
+    formato: FORMATO,
+    descripcion:
+      'Reembolsos (ADR-010). El comercio devuelve USDC al pagador firmando un ERC-3009 TransferWithAuthorization desde una de sus carteras de origen; el relayer de la API solo paga el gas. El nonce es refundNonce(id) = keccak256(abi.encode(keccak256("CoatiPay refund"), keccak256(utf8(id)))): una firma ejecuta ese reembolso una vez, y nunca coincide con el nonce de un cobro. Dominio EIP-712: el del USDC de la red. La clave de prueba es pública (cuenta 0 de Anvil).',
+    ids: {
+      descripcion:
+        'La forma del id de un reembolso (re_…), que los SDK comprueban antes de ponerlo en una ruta y que refundNonce exige: con otra forma, error y sin hash. `patron` es la expresión entera (Python: re.fullmatch; PHP: modificador D).',
+      patron: REFUND_ID_PATTERN.source,
+      aceptados,
+      rechazados: rechazadosId,
+    },
+    nonces: aceptados.map((refund_id) => ({ refund_id, nonce: refundNonce(refund_id) })),
+    autorizacion: {
+      descripcion:
+        'TransferWithAuthorization (mismos campos que ReceiveWithAuthorization, otro tipo primario y otro digest). `from` es la cartera de origen, `to` el pagador del cobro. La API prepara una ventana de `ttl_segundos` desde ahora. Los `rechazados` lanzan un error al construir los datos tipados, sin firmar.',
+      ttl_segundos: REFUND_AUTHORIZATION_TTL_SECONDS,
+      casos: autorizaciones,
+      rechazados: rechazadasAut,
+    },
+    prueba_de_origen: {
+      descripcion:
+        'El texto que firma una cartera (EIP-191 personal_sign, o ERC-1271 si es un contrato) para ser cartera de origen del comercio: título, comercio, cartera con checksum EIP-55, id de la red y fecha UTC ISO 8601 sin fracción, unidas con \\n y sin salto final. La API lo reconstruye y lo compara byte a byte; rechaza una prueba de más de `antiguedad_maxima_segundos` o de otra red. Los `rechazados` no son una prueba aunque se parezcan.',
+      antiguedad_maxima_segundos: REFUND_SOURCE_PROOF_MAX_AGE_SECONDS,
+      casos: pruebas,
+      rechazados: mensajesRechazados,
+    },
   }
 }
 
@@ -465,6 +668,7 @@ export async function generarVectores(): Promise<Record<string, string>> {
     'nonce.json': json(vectoresNonce()),
     'ids.json': json(vectoresIds()),
     'autorizacion.json': json(await vectoresAutorizacion()),
+    'reembolso.json': json(await vectoresReembolso()),
     'webhooks.json': json(vectoresWebhooks()),
     'errores.json': json(vectoresErrores()),
   }

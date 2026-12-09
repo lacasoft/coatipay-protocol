@@ -66,6 +66,20 @@ export const ERROR_CATALOG = {
   unsupported_chain: { http: 400, category: 'validation' },
   /** A signature format the chain cannot settle (ERC-8010). */
   unsupported_signature: { http: 400, category: 'validation' },
+  /** The refund authorization's signature is not valid for its source wallet. */
+  refund_signature_invalid: { http: 400, category: 'validation' },
+  /** The refund authorization's window closed: prepare and sign it again. */
+  refund_signature_expired: { http: 400, category: 'validation' },
+  /** The wallet is not one of the merchant's refund sources (ADR-010 §5.2), or is the destination. */
+  refund_source_not_allowed: { http: 400, category: 'validation' },
+  /** The proof that a wallet is the merchant's is malformed, stale, for another network or wrongly signed. */
+  refund_source_proof_invalid: { http: 400, category: 'validation' },
+  /**
+   * The registered transaction is not that refund: not a USDC transfer from a
+   * refund source to the payer, for the exact amount, after the payment; or it
+   * was already used by another refund.
+   */
+  refund_transfer_not_matching: { http: 400, category: 'validation' },
 
   // ── Not found ──────────────────────────────────────────────────
   intent_not_found: { http: 404, category: 'not_found' },
@@ -73,6 +87,7 @@ export const ERROR_CATALOG = {
   node_not_registered: { http: 404, category: 'not_found' },
   /** Node↔API channel: the authorization is not claimed by the caller. */
   authorization_not_claimed: { http: 404, category: 'not_found' },
+  refund_not_found: { http: 404, category: 'not_found' },
 
   // ── Conflict with the current state ────────────────────────────
   intent_already_settled: { http: 409, category: 'conflict' },
@@ -89,6 +104,16 @@ export const ERROR_CATALOG = {
   webhook_endpoint_deleted: { http: 409, category: 'conflict' },
   email_taken: { http: 409, category: 'conflict' },
   already_reviewed: { http: 409, category: 'conflict' },
+  /** Only a settled payment can be refunded. */
+  payment_intent_not_settled: { http: 409, category: 'conflict' },
+  /** The amount is more than what is left to refund on the payment. */
+  refund_amount_exceeds_available: { http: 409, category: 'conflict' },
+  /** Only a `pending` refund can be canceled. */
+  refund_not_cancelable: { http: 409, category: 'conflict' },
+  /** The source wallet has less USDC than the refund. The refund stays `pending`. */
+  refund_source_insufficient_balance: { http: 409, category: 'conflict' },
+  /** USDC blocks the payer's wallet: no refund can reach it. The refund ends `failed`. */
+  payer_blacklisted: { http: 409, category: 'conflict' },
 
   // ── x402 payment ───────────────────────────────────────────────
   /** On-chain verification could not confirm the transfer. */
@@ -104,6 +129,8 @@ export const ERROR_CATALOG = {
   rate_limited: { http: 429, category: 'rate_limit' },
   /** The chain could not be asked to verify a smart-wallet signature. Retry. */
   signature_unverifiable: { http: 503, category: 'unavailable' },
+  /** USDC is paused: no transfer can be made. The refund stays `pending`. Retry later. */
+  usdc_paused: { http: 503, category: 'unavailable' },
   internal_error: { http: 500, category: 'internal' },
 } as const satisfies Record<string, ErrorDefinition>
 

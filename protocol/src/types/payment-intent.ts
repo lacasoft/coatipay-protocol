@@ -48,7 +48,22 @@ export interface PaymentIntent {
    * ADR-009, which the current hub cannot settle.
    */
   merchant_wallet: string | null
+  /**
+   * USDC base units already refunded: the sum of its `succeeded` refunds
+   * (ADR-010). `0` when nothing was refunded.
+   */
+  amount_refunded: number
+  /** `full` once `amount_refunded` equals `amount`. */
+  refund_status: PaymentRefundStatus
+  /**
+   * When the merchant asked to cancel it while a payment was on its way
+   * (ADR-010 §2.1), unix seconds. If that payment settled, a `pending` refund
+   * for it was created. `null` otherwise.
+   */
+  cancel_requested_at: number | null
 }
+
+export type PaymentRefundStatus = 'none' | 'partial' | 'full'
 
 export interface CreatePaymentIntentParams {
   amount: number
