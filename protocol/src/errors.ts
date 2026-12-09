@@ -108,8 +108,11 @@ export const ERROR_CATALOG = {
   payment_intent_not_settled: { http: 409, category: 'conflict' },
   /** The amount is more than what is left to refund on the payment. */
   refund_amount_exceeds_available: { http: 409, category: 'conflict' },
-  /** Only a `pending` refund can be canceled. */
-  refund_not_cancelable: { http: 409, category: 'conflict' },
+  /**
+   * The refund is no longer `pending`: only a pending refund can be canceled,
+   * prepared for signing, signed or registered by `tx_hash`.
+   */
+  refund_not_pending: { http: 409, category: 'conflict' },
   /** The source wallet has less USDC than the refund. The refund stays `pending`. */
   refund_source_insufficient_balance: { http: 409, category: 'conflict' },
   /** USDC blocks the payer's wallet: no refund can reach it. The refund ends `failed`. */
