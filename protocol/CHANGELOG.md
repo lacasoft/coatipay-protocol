@@ -38,7 +38,7 @@ gains three required fields.
   `refund_signature_expired`, `refund_source_not_allowed`,
   `refund_source_proof_invalid`, `refund_transfer_not_matching`. Not found
   (404): `refund_not_found`. Conflict (409): `payment_intent_not_settled`,
-  `refund_amount_exceeds_available`, `refund_not_cancelable`,
+  `refund_amount_exceeds_available`, `refund_not_pending`,
   `refund_source_insufficient_balance`, `payer_blacklisted`. Unavailable (503):
   `usdc_paused`. Their reference pages have to be published before the API
   emits them.

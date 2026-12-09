@@ -350,7 +350,7 @@ gana los reembolsos `processing` y `succeeded` y el contacto del comercio.
 `refund.processing`, `refund.succeeded`, `refund.failed`, `refund.canceled`.
 
 **Errores** (catálogo del protocolo): `payment_intent_not_settled`,
-`refund_amount_exceeds_available`, `refund_not_cancelable`,
+`refund_amount_exceeds_available`, `refund_not_pending`,
 `refund_signature_invalid`, `refund_signature_expired`,
 `refund_source_not_allowed`, `refund_source_proof_invalid`,
 `refund_source_insufficient_balance`, `refund_transfer_not_matching`,

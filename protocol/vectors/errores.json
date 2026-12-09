@@ -182,7 +182,7 @@
       "category": "conflict",
       "clase": "CoatiPaySDKError"
     },
-    "refund_not_cancelable": {
+    "refund_not_pending": {
       "http": 409,
       "category": "conflict",
       "clase": "CoatiPaySDKError"
