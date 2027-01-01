@@ -1085,7 +1085,7 @@ active.
 #    NodeRegistry.register("https://your-node.example.com")
 
 # 3. Start the daemon (see the coatipay-node README)
-#    docker run -d --env-file .env ghcr.io/lacasoft/node:latest
+#    docker run -d --env-file .env ghcr.io/lacasoft/node:0.3.0
 ```
 
 ### 13.3 Rotating the operator identity

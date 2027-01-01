@@ -1083,7 +1083,7 @@ recibir liquidaciones aunque el registro lo siga listando como activo.
 #    NodeRegistry.register("https://tu-nodo.example.com")
 
 # 3. Levantar el daemon (ver el README de coatipay-node)
-#    docker run -d --env-file .env ghcr.io/lacasoft/node:latest
+#    docker run -d --env-file .env ghcr.io/lacasoft/node:0.3.0
 ```
 
 ### 13.3 Rotar la identidad del operador
