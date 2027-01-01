@@ -5,6 +5,11 @@ on:
     branches: [master]
   pull_request:
 
+# Las acciones van fijadas por commit: una etiqueta (v7) se puede mover a otro
+# código sin que cambie nada aquí. Dependabot propone las actualizaciones.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -12,19 +17,25 @@ concurrency:
 jobs:
   protocol:
     name: Protocol (TypeScript)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: protocol
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
       - name: Install
-        run: npm install
+        run: npm ci
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
 
       # Las constantes de reparto viven SOLO en SettlementHub.sol y se generan
       # desde ahí. Este paso falla si alguien las editó a mano en TypeScript:
@@ -52,18 +63,20 @@ jobs:
 
   contracts:
     name: Contracts (Foundry)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: contracts
     steps:
       # forge-std y openzeppelin-contracts son submódulos git bajo contracts/lib.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
           # Fijado a una release concreta. Pasar `stable` (el default de la
           # acción) hace que foundryup consulte la API de GitHub para resolver
@@ -79,7 +92,7 @@ jobs:
       # El manifiesto de despliegues, contra la cadena: código, transacción de
       # creación, parámetros y roles. Un MISMATCH es un error; que el RPC no
       # responda, o que este checkout tenga código aún sin desplegar, un aviso.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -104,8 +117,11 @@ jobs:
       # lo tenía y el nuevo no lo heredó. Se restaura porque el documento de
       # alcance de auditoría afirmaba que existía.
       - name: Static analysis (Slither)
-        uses: crytic/slither-action@v0.4.1
+        uses: crytic/slither-action@b52cc1cbfee9ca3e8722dd5224299d16c9a6b80f # v0.4.2
         with:
           target: contracts/
+          # Sin esto instala la última de PyPI, y una regla nueva cambiaría el
+          # resultado sin que cambiaran los contratos.
+          slither-version: 0.11.6
           slither-config: contracts/slither.config.json
           fail-on: pedantic
