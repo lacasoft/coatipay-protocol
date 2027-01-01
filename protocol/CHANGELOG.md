@@ -1,6 +1,20 @@
 # Changelog
 
-## 0.3.0 — Unreleased
+## 0.4.0 — Unreleased
+
+### Added
+
+- **2 error codes**. Conflict (409): `installation_paused`, a paused store
+  connection cannot start payments. Unavailable (503): `quote_unavailable`,
+  there is no reliable exchange rate to quote an amount with. Both classify as
+  the base `CoatiPaySDKError`, the same as a code an older version does not
+  know. Their reference pages have to be published before the API emits them.
+
+### Changed
+
+- Shared vector **`errores.json`**: it includes both codes.
+
+## 0.3.0 — 2026-12-09
 
 Refunds (ADR-010, «Reembolsos y cancelaciones»). The merchant refunds the
 payer by signing a USDC `TransferWithAuthorization` from one of its refund
