@@ -117,6 +117,8 @@ export const ERROR_CATALOG = {
   refund_source_insufficient_balance: { http: 409, category: 'conflict' },
   /** USDC blocks the payer's wallet: no refund can reach it. The refund ends `failed`. */
   payer_blacklisted: { http: 409, category: 'conflict' },
+  /** The store connection is paused: it cannot start payments. Those already started go on. */
+  installation_paused: { http: 409, category: 'conflict' },
 
   // ── x402 payment ───────────────────────────────────────────────
   /** On-chain verification could not confirm the transfer. */
@@ -134,6 +136,8 @@ export const ERROR_CATALOG = {
   signature_unverifiable: { http: 503, category: 'unavailable' },
   /** USDC is paused: no transfer can be made. The refund stays `pending`. Retry later. */
   usdc_paused: { http: 503, category: 'unavailable' },
+  /** No reliable exchange rate right now, so no amount can be quoted. Retry later. */
+  quote_unavailable: { http: 503, category: 'unavailable' },
   internal_error: { http: 500, category: 'internal' },
 } as const satisfies Record<string, ErrorDefinition>
 
